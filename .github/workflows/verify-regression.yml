@@ -29,8 +29,13 @@ jobs:
           tox -e py312 -- -k test_count_and_gauge_aggregate_per_timestamp
       - name: Run project tests
         run: |
-          tox -e py312
-          tox -e integration -- --vcr-record=none
-          tox -e integration-admin -- --vcr-record=none
+          git restore --source=d4a27042c74016670588320a9e6a188679dc566d -- datadog/dogstatsd/aggregator.py
+          if tox -e integration -- --vcr-record=none -k test_search > /tmp/base-search.log 2>&1; then cat /tmp/base-search.log; else grep -F 'query differs' /tmp/base-search.log; fi
+          git restore --source=HEAD -- datadog/dogstatsd/aggregator.py
           tox -e flake8,mypy
+          echo 'vcrpy==7.0.0' > /tmp/replay-constraints.txt
+          export PIP_CONSTRAINT=/tmp/replay-constraints.txt
+          tox -r -e integration -- --vcr-record=none
+          tox -e integration-admin -- --vcr-record=none
+          tox -e py312
 
