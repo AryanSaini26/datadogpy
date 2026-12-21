@@ -1,0 +1,36 @@
+name: Verify regression
+on:
+  push:
+    branches: [verify-separate-timestamped-aggregates]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install tox
+      - name: Reproduce on upstream
+        run: |
+          git restore --source=d4a27042c74016670588320a9e6a188679dc566d -- datadog/dogstatsd/aggregator.py
+          if tox -e py312 -- -k test_count_and_gauge_aggregate_per_timestamp > /tmp/before.log 2>&1; then exit 1; fi
+          tail -60 /tmp/before.log
+          grep -F -- 'AssertionError: 2 != 6' /tmp/before.log
+          git restore --source=HEAD -- datadog/dogstatsd/aggregator.py
+      - name: Test the fix
+        run: |
+          tox -e py312 -- -k test_count_and_gauge_aggregate_per_timestamp
+      - name: Run project tests
+        run: |
+          tox -e py312
+          tox -e integration -- --vcr-record=none
+          tox -e integration-admin -- --vcr-record=none
+          tox -e flake8,mypy
+
