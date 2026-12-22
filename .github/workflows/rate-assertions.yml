@@ -1,0 +1,41 @@
+name: Check legacy rate assertions
+on:
+  push:
+    branches: [verify-rate-assertions]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: 'python:2.7', env: py27}
+          - {image: 'pypy:2.7', env: pypy2.7}
+          - {image: 'python:3.12', env: py312}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Run unit suite
+        run: |
+          git show HEAD^:tests/unit/dogstatsd/test_max_sample_metrics.py > "$RUNNER_TEMP/before.py"
+          docker run --rm -v "$PWD:/src" -v "$RUNNER_TEMP/before.py:/tmp/before.py:ro" -w /src -e DD_ORIGIN_DETECTION_ENABLED=false -e TOXENV=${{ matrix.env }} ${{ matrix.image }} sh -ec '
+            if [ "$TOXENV" = py312 ]; then
+              pip install tox
+              tox -e flake8,mypy
+            else
+              echo "cython<3" > /tmp/constraints.txt
+              export PIP_CONSTRAINT=/tmp/constraints.txt
+              pip install "tox<4" "virtualenv<20.22"
+              cp tests/unit/dogstatsd/test_max_sample_metrics.py /tmp/fixed.py
+              cp /tmp/before.py tests/unit/dogstatsd/test_max_sample_metrics.py
+              if tox -- -k test_max_sample_metrics > /tmp/repro.log 2>&1; then exit 1; fi
+              tail -40 /tmp/repro.log
+              grep -F "3 failed" /tmp/repro.log
+              cp /tmp/fixed.py tests/unit/dogstatsd/test_max_sample_metrics.py
+            fi
+            tox -e "$TOXENV"'
