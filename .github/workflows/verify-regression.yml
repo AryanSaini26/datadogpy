@@ -1,0 +1,38 @@
+name: Verify regression
+on:
+  push:
+    branches: [verify-sample-eligible-reservoir-points]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install tox
+      - name: Reproduce on upstream
+        run: |
+          git restore --source=d4a27042c74016670588320a9e6a188679dc566d -- datadog/dogstatsd/max_sample_metric.py
+          if tox -e py312 -- -k test_reservoir_draw_counts_only_eligible_samples > /tmp/before.log 2>&1; then exit 1; fi
+          tail -60 /tmp/before.log
+          grep -F -- 'test_reservoir_draw_counts_only_eligible_samples FAILED' /tmp/before.log
+          git restore --source=HEAD -- datadog/dogstatsd/max_sample_metric.py
+      - name: Test the fix
+        run: |
+          tox -e py312 -- -k test_reservoir_draw_counts_only_eligible_samples
+      - name: Run project tests
+        run: |
+          tox -e flake8,mypy
+          echo 'vcrpy==7.0.0' > /tmp/replay-constraints.txt
+          export PIP_CONSTRAINT=/tmp/replay-constraints.txt
+          tox -r -e integration -- --vcr-record=none
+          tox -e integration-admin -- --vcr-record=none
+          tox -e py312
+
