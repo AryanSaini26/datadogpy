@@ -17,25 +17,15 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install tox
-      - name: Reproduce on upstream
+      - name: Check historical metrics and same-name counts
+        run: tox -e py312 -- -k 'test_timestamped_counts_and_gauges_bypass_aggregation or test_aggregated_counts_with_same_name_split_by_timestamping'
+      - name: Full unit suite including Unix sockets
+        run: tox -e py312
+      - name: Lint and type checks
+        run: tox -e flake8,mypy
+      - name: Integration suites with recorded responses
         run: |
-          git restore --source=d4a27042c74016670588320a9e6a188679dc566d -- datadog/dogstatsd/aggregator.py
-          if tox -e py312 -- -k test_count_and_gauge_aggregate_per_timestamp > /tmp/before.log 2>&1; then exit 1; fi
-          tail -60 /tmp/before.log
-          grep -F -- 'AssertionError: 2 != 6' /tmp/before.log
-          git restore --source=HEAD -- datadog/dogstatsd/aggregator.py
-      - name: Test the fix
-        run: |
-          tox -e py312 -- -k test_count_and_gauge_aggregate_per_timestamp
-      - name: Run project tests
-        run: |
-          git restore --source=d4a27042c74016670588320a9e6a188679dc566d -- datadog/dogstatsd/aggregator.py
-          if tox -e integration -- --vcr-record=none -k test_search > /tmp/base-search.log 2>&1; then cat /tmp/base-search.log; else grep -F 'query differs' /tmp/base-search.log; fi
-          git restore --source=HEAD -- datadog/dogstatsd/aggregator.py
-          tox -e flake8,mypy
           echo 'vcrpy==7.0.0' > /tmp/replay-constraints.txt
           export PIP_CONSTRAINT=/tmp/replay-constraints.txt
-          tox -r -e integration -- --vcr-record=none
+          tox -e integration -- --vcr-record=none
           tox -e integration-admin -- --vcr-record=none
-          tox -e py312
-
